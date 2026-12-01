@@ -1,0 +1,1168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TROLLGATE.EXE</title>
+<style>
+  /* If you have the free "Px437 IBM VGA" font from the Ultimate Oldschool
+     PC Font Pack installed, the browser will use it. Otherwise Courier New. */
+  @font-face {
+    font-family: "DOSFACE";
+    src: local("Px437 IBM VGA 8x16"), local("Px437 IBM VGA8"),
+         local("PxPlus IBM VGA8"), local("Px437_IBM_VGA_8x16"),
+         local("Perfect DOS VGA 437"), local("Perfect DOS VGA 437 Win");
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #000;
+  }
+
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #screen {
+    font-family: "DOSFACE", "Courier New", Courier, monospace;
+    font-size: min(20px, 1.9vw, 3.2vh);
+    line-height: 1.15;
+    color: #C0C0C0;
+    text-shadow: 0 0 2px rgba(192, 192, 192, 0.35);
+    background: #000;
+    width: 80ch;
+    height: calc(25 * 1.15em);
+    padding: 1ch 2ch;
+    margin: 0;
+    border: 2px solid #2A2A2A;
+    border-radius: 0;
+    white-space: pre;
+    overflow: hidden;
+    cursor: default;
+  }
+
+  .cur {
+    background: #C0C0C0;
+    color: #000;
+    animation: blink 1.06s infinite;
+  }
+
+  @keyframes blink {
+    0%, 49%   { visibility: visible; }
+    50%, 100% { visibility: hidden; }
+  }
+</style>
+</head>
+<body>
+<pre id="screen"></pre>
+
+<script>
+/*****************************************************************
+ *                                                               *
+ *   PROGRAM TrollGate;                                          *
+ *                                                               *
+ *   AUTHOR  : A. STUDENT, COMPUTER CLUB, ROOM 114               *
+ *   DATE    : 1987                                              *
+ *   VERSION : 1.0                                               *
+ *                                                               *
+ *   A SMALL TEXT ADVENTURE. A TROLL GUARDS A BRIDGE. THE TOLL   *
+ *   IS THREE TRUTHS, AND THE TROLL ONLY TAKES TRUTHS IT HAS     *
+ *   NEVER HEARD BEFORE. EVERY ANSWER GOES INTO ITS LEDGER,      *
+ *   WHICH IS SAVED ON THIS COMPUTER FOR THE NEXT PLAYER.        *
+ *                                                               *
+ *****************************************************************/
+
+
+{ /* ---------------- CONST ---------------- */ }
+
+var SCREEN_COLS = 80;          // the screen is 80 columns wide
+var SCREEN_ROWS = 25;          // and 25 rows tall, like a real PC
+var CHAR_DELAY  = 14;          // milliseconds between typed letters
+var LINE_DELAY  = 35;          // milliseconds between "fast" lines (boxes)
+var STORAGE_KEY = "TROLLGATE.LEDGER";
+var BOX_WIDTH   = 78;          // boxes are 78 characters across
+var NO_EXIT     = -1;
+
+// room numbers
+var ROAD      = 0;
+var NEAR_END  = 1;
+var BRIDGE    = 2;
+var FAR_BANK  = 3;
+var SIGNPOST  = 4;
+
+// the three questions, exactly as the troll asks them
+var QUESTIONS = [
+  "TELL THE TROLL WHERE YOU COME FROM.",
+  "TELL THE TROLL WHAT YOU HAVE REPAIRED.",
+  "TELL THE TROLL WHAT YOU WANT TO BUILD."
+];
+
+// short headings for the LEDGER listing
+var QUESTION_TITLES = [
+  "WHERE THEY CAME FROM",
+  "WHAT THEY HAVE REPAIRED",
+  "WHAT THEY WANT TO BUILD"
+];
+
+// answers the troll has "already heard" the very first time the game runs
+var SEED_ANSWERS = [
+  ["HOME", "NOWHERE", "A SMALL TOWN", "A BIG CITY", "FAR FAR AWAY",
+   "OVER THE HILLS", "A FARM UP NORTH", "THE OTHER SIDE"],
+  ["NOTHING", "A CHAIR", "A BROKEN CHAIR", "A FLAT TIRE", "MY OLD BICYCLE",
+   "A LEAKY ROOF", "A TORN COAT", "A BROKEN HEART"],
+  ["A HOUSE", "A FAMILY", "A BETTER WORLD", "A HOUSE FOR MY FAMILY",
+   "A NEW BRIDGE", "A SMALL BOAT", "A BIGGER HOUSE", "SOMETHING THAT LASTS"]
+];
+
+// the rooms
+var ROOM_NAME = [
+  "A MUDDY ROAD",
+  "THE NEAR END OF THE BRIDGE",
+  "ON THE BRIDGE",
+  "THE FAR BANK",
+  "A LEANING SIGNPOST"
+];
+
+var ROOM_TEXT = [
+  "THE ROAD IS MORE MUD THAN ROAD. IT SUCKS AT YOUR BOOTS AND WILL NOT LET " +
+  "GO WITHOUT AN ARGUMENT. TO THE NORTH YOU HEAR WATER, LOUD AND COLD, AND " +
+  "UNDER IT SOMETHING LARGE BREATHING SLOWLY. A SIGNPOST LEANS TO THE EAST.",
+
+  "A STONE BRIDGE ARCHES OVER A BLACK RIVER. AT ITS FOOT SITS A TROLL THE " +
+  "SIZE OF A HAYCART, MOSS IN ITS EARS, A FAT LEATHER LEDGER ACROSS ITS " +
+  "KNEES. THE BRIDGE RUNS NORTH. THE ROAD LIES SOUTH.",
+
+  "THE STONES ARE WORN SMOOTH BY A THOUSAND CROSSINGS. THE RIVER ROARS " +
+  "BELOW. SOME STONES ARE NEWER THAN OTHERS, AS IF SOMEONE HAS BEEN MENDING " +
+  "THE BRIDGE ONE PIECE AT A TIME. THE FAR BANK IS NORTH.",
+
+  "GREEN GRASS. DRY GROUND. A PATH WANDERS ON INTO COUNTRY YOU HAVE NEVER " +
+  "SEEN. BEHIND YOU, TO THE SOUTH, THE BRIDGE.",
+
+  "A WOODEN SIGNPOST LEANS INTO THE WIND. ITS ONE ARM POINTS NORTH AND " +
+  "READS: BRIDGE. TOLL PAYABLE IN TRUTHS. NO COIN. NO REPEATS. SOMEONE HAS " +
+  "SCRATCHED UNDERNEATH: IT FORGETS NOTHING. THE ROAD LIES WEST."
+];
+
+var NEAR_END_PAID_TEXT =
+  "THE STONE BRIDGE ARCHES OVER THE BLACK RIVER. THE TROLL SITS TO ONE SIDE " +
+  "NOW, WRITING SLOWLY IN ITS LEDGER. IT DOES NOT LOOK UP. THE BRIDGE RUNS " +
+  "NORTH. THE ROAD LIES SOUTH.";
+
+// where each exit leads (NO_EXIT means a wall, a river, or a hedge)
+//              ROAD      NEAR_END  BRIDGE    FAR_BANK  SIGNPOST
+var GO_NORTH = [NEAR_END, BRIDGE,   FAR_BANK, NO_EXIT,  NO_EXIT];
+var GO_SOUTH = [NO_EXIT,  ROAD,     NEAR_END, BRIDGE,   NO_EXIT];
+var GO_EAST  = [SIGNPOST, NO_EXIT,  NO_EXIT,  NO_EXIT,  NO_EXIT];
+var GO_WEST  = [NO_EXIT,  NO_EXIT,  NO_EXIT,  NO_EXIT,  ROAD];
+
+// the troll's many ways of saying no, and yes
+var REJECT_LINES = [
+  "THE TROLL HAS HEARD THAT TRUTH BEFORE. GIVE IT ANOTHER.",
+  "THE TROLL TAPS THE LEDGER. \"WRITTEN ALREADY. IN INK. LONG AGO. ANOTHER.\"",
+  "\"PAH. SECONDHAND. SOMEONE WORE THAT TRUTH ACROSS THIS BRIDGE BEFORE YOU.\"",
+  "\"THAT ONE IS IN MY BOOK, TRAVELLER. I DO NOT PAY TWICE FOR THE SAME STONE.\"",
+  "THE TROLL SNORTS. \"OLD NEWS. EVEN THE RIVER KNOWS THAT ONE. AGAIN.\"",
+  "\"I HAVE THAT BY HEART. TELL ME ONE I DO NOT.\""
+];
+
+var NOISE_LINES = [
+  "\"A TRUTH HAS WEIGHT. SILENCE WEIGHS NOTHING AT ALL.\"",
+  "\"MY EARS ARE OLD, BUT NOT SO OLD AS THAT. SAY SOMETHING.\"",
+  "\"THE WIND MAKES SUCH SOUNDS. YOU ARE NOT THE WIND. AGAIN.\"",
+  "\"YOU OPENED YOUR MOUTH AND NOTHING CAME OUT. TRY AGAIN.\""
+];
+
+var ACCEPT_LINES = [
+  "THE TROLL WETS A THICK THUMB, TURNS A PAGE, AND WRITES. \"NEW. GOOD.\"",
+  "\"HM. I HAVE NOT HEARD THAT ONE.\" THE QUILL SCRATCHES. \"INTO THE BOOK.\"",
+  "THE TROLL'S EYES NARROW, THEN SOFTEN. \"TRUE, AND NEW. WRITTEN.\"",
+  "\"WELL NOW. THAT IS A FRESH ONE.\" IT WRITES IT DOWN, LETTER BY LETTER."
+];
+
+var BLOCK_LINES = [
+  "THE TROLL PUTS OUT ONE ARM LIKE A FALLEN TREE. \"NOT YET. THE TOLL FIRST.\"",
+  "\"NO TRUTHS, NO CROSSING. THAT IS THE OLDEST RULE THERE IS.\"",
+  "THE TROLL DOES NOT MOVE. NEITHER, IT TURNS OUT, DO YOU."
+];
+
+// big letters for the title screen, five rows each
+var FONT = {
+  T: ["█████", "  █  ", "  █  ", "  █  ", "  █  "],
+  R: ["████ ", "█   █", "████ ", "█  █ ", "█   █"],
+  O: [" ███ ", "█   █", "█   █", "█   █", " ███ "],
+  L: ["█    ", "█    ", "█    ", "█    ", "█████"],
+  G: [" ████", "█    ", "█ ███", "█   █", " ████"],
+  A: [" ███ ", "█   █", "█████", "█   █", "█   █"],
+  E: ["█████", "█    ", "████ ", "█    ", "█████"]
+};
+
+
+{ /* ---------------- VAR ---------------- */ }
+
+var ScreenEl;                  // the <pre> that is our monitor
+var Rows = [];                 // the 25 lines of text on the screen
+var CurRow = 0;                // which row the cursor is on
+
+var OutQueue = [];             // things waiting to be printed
+var CurItem = null;            // the thing being printed right now
+var CurPos = 0;                // how far into CurItem we are
+var QueueBusy = false;         // true while the machine is "typing"
+var SkipTyping = false;        // true if the player pressed a key to hurry
+
+var Waiting = false;           // true when we are waiting at the prompt
+var InputText = "";            // what the player has typed so far
+var PromptText = "> ";         // the prompt in front of the input
+
+var Mode = "BOOT";             // BOOT, TITLE, PLAY, TOLL or DOS
+var Room = ROAD;               // where the player is standing
+var Paid = false;              // has the toll been paid?
+var TollStep = 0;              // which question the troll is on (0..2)
+var TrollMet = false;          // has the troll spoken to us yet?
+var FarBankSeen = false;       // have we reached the end yet?
+
+var Ledger = [[], [], []];     // every answer ever given, per question
+var StorageOK = true;          // false if localStorage will not work
+
+var RejectCount = 0;           // counters so the troll varies its lines
+var NoiseCount = 0;
+var AcceptCount = 0;
+var BlockCount = 0;
+
+
+{ /* ---------------- STRING HELPERS ---------------- */ }
+
+// { make a string of N spaces }
+function Spaces(n) {
+  var s;
+  var i;
+  s = "";
+  for (i = 0; i < n; i++) {
+    s = s + " ";
+  }
+  return s;
+}
+
+// { make a string of one character repeated N times }
+function RepeatChar(ch, n) {
+  var s;
+  var i;
+  s = "";
+  for (i = 0; i < n; i++) {
+    s = s + ch;
+  }
+  return s;
+}
+
+// { pad a string with spaces on the right until it is WIDTH long }
+function PadRight(text, width) {
+  var s;
+  s = text;
+  while (s.length < width) {
+    s = s + " ";
+  }
+  return s;
+}
+
+// { put a string in the middle of WIDTH columns }
+function Center(text, width) {
+  var left;
+  var right;
+  left = Math.floor((width - text.length) / 2);
+  if (left < 0) {
+    left = 0;
+  }
+  right = width - text.length - left;
+  if (right < 0) {
+    right = 0;
+  }
+  return Spaces(left) + text + Spaces(right);
+}
+
+// { true if the character is A..Z or 0..9 }
+function IsLetterOrDigit(ch) {
+  if (ch >= "A" && ch <= "Z") {
+    return true;
+  } else if (ch >= "0" && ch <= "9") {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// { cut a long line into pieces no wider than WIDTH, breaking at spaces }
+function SplitToWidth(text, width) {
+  var pieces;
+  var rest;
+  var cut;
+  var i;
+  pieces = [];
+  rest = text;
+  while (rest.length > width) {
+    // look backwards for a space to break at
+    cut = -1;
+    for (i = width; i > 0; i--) {
+      if (rest.charAt(i) === " ") {
+        cut = i;
+        break;
+      }
+    }
+    if (cut === -1) {
+      cut = width;   // one very long word, so just chop it
+    }
+    pieces.push(rest.substring(0, cut));
+    rest = rest.substring(cut);
+    // drop the spaces at the start of the next piece
+    while (rest.length > 0 && rest.charAt(0) === " ") {
+      rest = rest.substring(1);
+    }
+  }
+  pieces.push(rest);
+  return pieces;
+}
+
+// { make HTML-safe so < and > show up as letters }
+function EscapeHTML(text) {
+  var s;
+  var i;
+  var ch;
+  s = "";
+  for (i = 0; i < text.length; i++) {
+    ch = text.charAt(i);
+    if (ch === "&") {
+      s = s + "&amp;";
+    } else if (ch === "<") {
+      s = s + "&lt;";
+    } else if (ch === ">") {
+      s = s + "&gt;";
+    } else {
+      s = s + ch;
+    }
+  }
+  return s;
+}
+
+// { NORMALIZE: uppercase, keep only letters, digits and single spaces }
+function Normalize(text) {
+  var up;
+  var result;
+  var i;
+  var ch;
+  var lastWasSpace;
+  up = text.toUpperCase();
+  result = "";
+  lastWasSpace = true;   // so spaces at the very start are skipped
+  for (i = 0; i < up.length; i++) {
+    ch = up.charAt(i);
+    if (IsLetterOrDigit(ch)) {
+      result = result + ch;
+      lastWasSpace = false;
+    } else if (ch === " " || ch === "\t") {
+      if (!lastWasSpace) {
+        result = result + " ";
+        lastWasSpace = true;
+      }
+    }
+    // anything else is punctuation, and we just leave it out
+  }
+  // take off one space at the end, if there is one
+  if (result.length > 0 && result.charAt(result.length - 1) === " ") {
+    result = result.substring(0, result.length - 1);
+  }
+  return result;
+}
+
+
+{ /* ---------------- SCREEN PROCEDURES ---------------- */ }
+
+// { ClrScr: wipe the whole screen and go to the top }
+function ClearRows() {
+  var i;
+  Rows = [];
+  for (i = 0; i < SCREEN_ROWS; i++) {
+    Rows.push("");
+  }
+  CurRow = 0;
+}
+
+// { move every row up by one, like a real terminal }
+function ScrollUp() {
+  var i;
+  for (i = 0; i < SCREEN_ROWS - 1; i++) {
+    Rows[i] = Rows[i + 1];
+  }
+  Rows[SCREEN_ROWS - 1] = "";
+}
+
+// { WriteLn: go down to the next row }
+function NewLine() {
+  CurRow = CurRow + 1;
+  if (CurRow >= SCREEN_ROWS) {
+    ScrollUp();
+    CurRow = SCREEN_ROWS - 1;
+  }
+}
+
+// { Write one character at the cursor }
+function PutChar(ch) {
+  if (Rows[CurRow].length >= SCREEN_COLS) {
+    NewLine();
+  }
+  Rows[CurRow] = Rows[CurRow] + ch;
+}
+
+// { draw all 25 rows onto the page, with the cursor block }
+function DrawScreen() {
+  var html;
+  var i;
+  var line;
+  html = "";
+  for (i = 0; i < SCREEN_ROWS; i++) {
+    line = Rows[i];
+    if (i === CurRow) {
+      if (Waiting) {
+        line = line + InputText;
+      }
+      html = html + EscapeHTML(line) + "<span class=\"cur\"> </span>";
+    } else {
+      html = html + EscapeHTML(line);
+    }
+    if (i < SCREEN_ROWS - 1) {
+      html = html + "\n";
+    }
+  }
+  ScreenEl.innerHTML = html;
+}
+
+
+{ /* ---------------- PRINTING (THE SLOW MACHINE) ---------------- */ }
+
+// { PrintLine: type a line slowly, one letter at a time.
+//   long lines are wrapped so they fit on the screen. }
+function PrintLine(text) {
+  var pieces;
+  var i;
+  pieces = SplitToWidth(text.toUpperCase(), SCREEN_COLS - 2);
+  for (i = 0; i < pieces.length; i++) {
+    OutQueue.push({ Kind: "TYPE", Text: pieces[i] });
+  }
+  StartQueue();
+}
+
+// { PrintFast: print a whole line at once (for boxes and pictures) }
+function PrintFast(text) {
+  OutQueue.push({ Kind: "FAST", Text: text.toUpperCase() });
+  StartQueue();
+}
+
+// { an empty line }
+function PrintBlank() {
+  PrintFast("");
+}
+
+// { clear the screen, but only when the queue gets to it }
+function QueueClear() {
+  OutQueue.push({ Kind: "CLS", Text: "" });
+  StartQueue();
+}
+
+// { wait a moment, like a disk drive thinking }
+function QueuePause(ms) {
+  OutQueue.push({ Kind: "PAUSE", Text: "", Ms: ms });
+  StartQueue();
+}
+
+// { start the printing loop if it is not already running }
+function StartQueue() {
+  if (!QueueBusy) {
+    QueueBusy = true;
+    Waiting = false;
+    setTimeout(QueueTick, 0);
+  }
+}
+
+// { print the next little bit, then call ourselves again with setTimeout }
+function QueueTick() {
+  var delay;
+  var i;
+  delay = CHAR_DELAY;
+
+  // nothing being printed? take the next thing from the queue
+  if (CurItem === null) {
+    if (OutQueue.length === 0) {
+      QueueBusy = false;
+      SkipTyping = false;
+      BeginWaiting();
+      DrawScreen();
+      return;
+    }
+    CurItem = OutQueue.shift();
+    CurPos = 0;
+  }
+
+  if (CurItem.Kind === "CLS") {
+    ClearRows();
+    CurItem = null;
+    delay = 0;
+  } else if (CurItem.Kind === "PAUSE") {
+    if (SkipTyping) {
+      delay = 0;
+    } else {
+      delay = CurItem.Ms;
+    }
+    CurItem = null;
+  } else if (CurItem.Kind === "FAST") {
+    for (i = 0; i < CurItem.Text.length; i++) {
+      PutChar(CurItem.Text.charAt(i));
+    }
+    NewLine();
+    CurItem = null;
+    if (SkipTyping) {
+      delay = 0;
+    } else {
+      delay = LINE_DELAY;
+    }
+  } else {
+    // a TYPE line: one character per tick, unless we are hurrying
+    if (SkipTyping) {
+      while (CurPos < CurItem.Text.length) {
+        PutChar(CurItem.Text.charAt(CurPos));
+        CurPos = CurPos + 1;
+      }
+      NewLine();
+      CurItem = null;
+      delay = 0;
+    } else if (CurPos < CurItem.Text.length) {
+      PutChar(CurItem.Text.charAt(CurPos));
+      CurPos = CurPos + 1;
+    } else {
+      NewLine();
+      CurItem = null;
+    }
+  }
+
+  DrawScreen();
+  setTimeout(QueueTick, delay);
+}
+
+// { all printing is done: show the prompt and wait for the player }
+function BeginWaiting() {
+  var i;
+  InputText = "";
+  if (Mode !== "TITLE") {
+    for (i = 0; i < PromptText.length; i++) {
+      PutChar(PromptText.charAt(i));
+    }
+  }
+  Waiting = true;
+}
+
+
+{ /* ---------------- BOXES ---------------- */ }
+
+function BoxTop() {
+  PrintFast("╔" + RepeatChar("═", BOX_WIDTH - 2) + "╗");
+}
+
+function BoxRule() {
+  PrintFast("╠" + RepeatChar("═", BOX_WIDTH - 2) + "╣");
+}
+
+function BoxBottom() {
+  PrintFast("╚" + RepeatChar("═", BOX_WIDTH - 2) + "╝");
+}
+
+// { a line of text inside a box, lined up on the left }
+function BoxText(text) {
+  PrintFast("║ " + PadRight(text, BOX_WIDTH - 4) + " ║");
+}
+
+// { a line of text inside a box, in the middle }
+function BoxCenter(text) {
+  PrintFast("║" + Center(text, BOX_WIDTH - 2) + "║");
+}
+
+// { turn a word into big block letters, five rows tall }
+function BigText(word) {
+  var rows;
+  var i;
+  var r;
+  var ch;
+  rows = ["", "", "", "", ""];
+  for (i = 0; i < word.length; i++) {
+    ch = word.charAt(i);
+    for (r = 0; r < 5; r++) {
+      rows[r] = rows[r] + FONT[ch][r];
+      if (i < word.length - 1) {
+        rows[r] = rows[r] + " ";
+      }
+    }
+  }
+  return rows;
+}
+
+
+{ /* ---------------- THE LEDGER ---------------- */ }
+
+// { fill the ledger with the starting answers }
+function SeedLedger() {
+  var q;
+  var i;
+  Ledger = [[], [], []];
+  for (q = 0; q < 3; q++) {
+    for (i = 0; i < SEED_ANSWERS[q].length; i++) {
+      Ledger[q].push(SEED_ANSWERS[q][i]);
+    }
+  }
+}
+
+// { check that what we read back looks like a real ledger }
+function LooksLikeLedger(data) {
+  var q;
+  if (!Array.isArray(data)) {
+    return false;
+  }
+  if (data.length !== 3) {
+    return false;
+  }
+  for (q = 0; q < 3; q++) {
+    if (!Array.isArray(data[q])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// { read the ledger from the browser's storage, or start a new one }
+function LoadLedger() {
+  var raw;
+  var data;
+  var ok;
+  var q;
+  var i;
+  raw = null;
+  ok = false;
+
+  try {
+    raw = window.localStorage.getItem(STORAGE_KEY);
+  } catch (err) {
+    StorageOK = false;   // storage is switched off, so we use RAM only
+    raw = null;
+  }
+
+  if (raw !== null) {
+    try {
+      data = JSON.parse(raw);
+      ok = LooksLikeLedger(data);
+    } catch (err) {
+      ok = false;        // the file was garbled
+    }
+  }
+
+  if (ok) {
+    Ledger = [[], [], []];
+    for (q = 0; q < 3; q++) {
+      for (i = 0; i < data[q].length; i++) {
+        Ledger[q].push(Normalize(String(data[q][i])));
+      }
+    }
+  } else {
+    SeedLedger();
+    SaveLedger();
+  }
+}
+
+// { write the ledger back to the browser's storage }
+function SaveLedger() {
+  if (!StorageOK) {
+    return;
+  }
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(Ledger));
+  } catch (err) {
+    StorageOK = false;   // keep going with the copy in memory
+  }
+}
+
+// { CheckLedger: is this answer already written down for this question? }
+function CheckLedger(question, answer) {
+  var found;
+  var i;
+  found = false;
+  for (i = 0; i < Ledger[question].length; i++) {
+    if (Ledger[question][i] === answer) {
+      found = true;
+    }
+  }
+  return found;
+}
+
+// { count every answer in the whole book }
+function LedgerTotal() {
+  var total;
+  var q;
+  total = 0;
+  for (q = 0; q < 3; q++) {
+    total = total + Ledger[q].length;
+  }
+  return total;
+}
+
+// { the hidden LEDGER command: print every answer in a box }
+function ShowLedger() {
+  var q;
+  var i;
+  var num;
+  var pieces;
+  var k;
+  PrintBlank();
+  BoxTop();
+  BoxCenter("THE TROLL'S LEDGER");
+  BoxCenter("EVERY TRUTH EVER PAID AT THIS BRIDGE");
+  for (q = 0; q < 3; q++) {
+    BoxRule();
+    BoxText(QUESTION_TITLES[q]);
+    BoxText("");
+    for (i = 0; i < Ledger[q].length; i++) {
+      // number the entries, lined up like a printout
+      num = String(i + 1);
+      while (num.length < 3) {
+        num = " " + num;
+      }
+      pieces = SplitToWidth(Ledger[q][i], BOX_WIDTH - 4 - 6);
+      for (k = 0; k < pieces.length; k++) {
+        if (k === 0) {
+          BoxText(num + ". " + pieces[k]);
+        } else {
+          BoxText("      " + pieces[k]);
+        }
+      }
+    }
+  }
+  BoxRule();
+  BoxText("TOTAL ENTRIES: " + LedgerTotal());
+  if (!StorageOK) {
+    BoxText("(NO DISK AVAILABLE. LEDGER KEPT IN MEMORY THIS SESSION ONLY.)");
+  }
+  BoxBottom();
+}
+
+
+{ /* ---------------- TROLL TALK ---------------- */ }
+
+// { pick the next line from a list, so the troll does not repeat itself }
+function NextLine(list, count) {
+  return list[count % list.length];
+}
+
+function AskQuestion() {
+  PrintBlank();
+  PrintLine(QUESTIONS[TollStep]);
+}
+
+function TrollBlocks() {
+  PrintLine(NextLine(BLOCK_LINES, BlockCount));
+  BlockCount = BlockCount + 1;
+}
+
+// { the player arrives at the troll and the toll begins }
+function StartToll() {
+  Mode = "TOLL";
+  PrintBlank();
+  if (!TrollMet) {
+    TrollMet = true;
+    PrintLine("THE TROLL LIFTS ITS HEAD. ITS VOICE IS GRAVEL TIPPED FROM A BUCKET.");
+    PrintBlank();
+    PrintLine("\"HALT, TRAVELLER. NONE CROSS THIS BRIDGE FOR NOTHING.\"");
+    PrintLine("\"I DO NOT TAKE GOLD. GOLD IS DULL, AND EVERY PIECE IS THE SAME. " +
+              "I TAKE TRUTHS. THREE OF THEM. AND THEY MUST BE TRUTHS I HAVE " +
+              "NEVER HEARD, FOR I HAVE A LONG MEMORY AND A THICK BOOK.\"");
+    PrintLine("\"SPEAK PLAINLY. ONE WORD OR A HUNDRED, SO LONG AS IT IS TRUE AND NEW.\"");
+  } else {
+    PrintLine("THE TROLL OPENS ONE EYE. \"BACK AGAIN. GOOD. THE LEDGER IS STILL OPEN.\"");
+    if (TollStep > 0) {
+      PrintLine("\"YOU HAVE PAID " + TollStep + " OF THREE. I DO NOT FORGET.\"");
+    }
+  }
+  AskQuestion();
+}
+
+// { all three truths are in: the troll steps aside }
+function PayToll() {
+  Paid = true;
+  Mode = "PLAY";
+  PrintBlank();
+  PrintLine("THE TROLL CLOSES THE LEDGER WITH A SOUND LIKE A CHURCH DOOR.");
+  PrintLine("\"THREE NEW TRUTHS. THE TOLL IS PAID, AND A LITTLE MORE OF MY " +
+            "BRIDGE IS MENDED. EVERY NEW TRUTH IS A NEW STONE. GO ON, THEN.\"");
+  PrintLine("IT HEAVES ITSELF ASIDE. THE WAY NORTH IS OPEN.");
+}
+
+// { what to do with each line the player types while facing the troll }
+function DoTollInput(line) {
+  var cmd;
+  var dir;
+  cmd = Normalize(line);
+
+  // only N, S, E, W or GO ... count as walking here, so that a one-word
+  // answer like NORTH is treated as a truth and not as a direction
+  dir = "";
+  if (cmd.length === 1 || cmd.substring(0, 3) === "GO ") {
+    dir = ParseDirection(cmd);
+  }
+
+  // a few commands still work while the troll is waiting
+  if (cmd === "QUIT") {
+    DoQuit();
+  } else if (cmd === "HELP") {
+    PrintLine("ANSWER THE TROLL'S QUESTION. ONE WORD WILL DO, OR A WHOLE " +
+              "SENTENCE. IT WANTS SOMETHING IT HAS NEVER HEARD. TYPE GO SOUTH " +
+              "TO WALK AWAY.");
+    AskQuestion();
+  } else if (cmd === "LEDGER") {
+    ShowLedger();
+    AskQuestion();
+  } else if (cmd === "LOOK" || cmd === "L") {
+    PrintBlank();
+    PrintLine(ROOM_TEXT[NEAR_END]);
+    AskQuestion();
+  } else if (dir === "N") {
+    TrollBlocks();
+    AskQuestion();
+  } else if (dir === "S") {
+    PrintLine("\"GO, THEN. THE BRIDGE WILL WAIT. SO WILL I.\"");
+    Mode = "PLAY";
+    Room = ROAD;
+    ShowRoom();
+  } else if (dir === "E" || dir === "W") {
+    PrintLine("THERE IS ONLY RIVER THAT WAY. THE TROLL WAITS.");
+    AskQuestion();
+  } else if (cmd === "") {
+    // nothing at all (or only punctuation) is not a truth
+    PrintLine("THAT IS NOT A TRUTH. THAT IS A NOISE.");
+    PrintLine(NextLine(NOISE_LINES, NoiseCount));
+    NoiseCount = NoiseCount + 1;
+    AskQuestion();
+  } else if (CheckLedger(TollStep, cmd)) {
+    // the troll has heard it before
+    PrintLine(NextLine(REJECT_LINES, RejectCount));
+    RejectCount = RejectCount + 1;
+    AskQuestion();
+  } else {
+    // a brand new truth! write it down and save the book
+    Ledger[TollStep].push(cmd);
+    SaveLedger();
+    PrintLine(NextLine(ACCEPT_LINES, AcceptCount));
+    AcceptCount = AcceptCount + 1;
+    TollStep = TollStep + 1;
+    if (TollStep >= 3) {
+      PayToll();
+    } else {
+      AskQuestion();
+    }
+  }
+}
+
+
+{ /* ---------------- ROOMS AND MOVING ---------------- */ }
+
+// { build the EXITS: line for the current room }
+function ExitList() {
+  var s;
+  s = "EXITS:";
+  if (GO_NORTH[Room] !== NO_EXIT) { s = s + " NORTH"; }
+  if (GO_SOUTH[Room] !== NO_EXIT) { s = s + " SOUTH"; }
+  if (GO_EAST[Room] !== NO_EXIT)  { s = s + " EAST"; }
+  if (GO_WEST[Room] !== NO_EXIT)  { s = s + " WEST"; }
+  return s;
+}
+
+// { ShowRoom: describe where the player is standing }
+function ShowRoom() {
+  PrintBlank();
+  PrintFast("── " + ROOM_NAME[Room] + " " + RepeatChar("─", 40 - ROOM_NAME[Room].length));
+  if (Room === NEAR_END && Paid) {
+    PrintLine(NEAR_END_PAID_TEXT);
+  } else {
+    PrintLine(ROOM_TEXT[Room]);
+  }
+  PrintLine(ExitList());
+
+  // the troll does not wait to be spoken to
+  if (Room === NEAR_END && !Paid) {
+    StartToll();
+  }
+
+  // the end of the road
+  if (Room === FAR_BANK && !FarBankSeen) {
+    FarBankSeen = true;
+    PrintBlank();
+    PrintLine("YOU HAVE CROSSED. SOMEWHERE BEHIND YOU A QUILL IS STILL SCRATCHING.");
+    PrintLine("YOUR TRUTHS ARE IN THE BOOK NOW. THE NEXT TRAVELLER WILL NEED NEW ONES.");
+    PrintBlank();
+    PrintLine(Center("*** THE END ***", SCREEN_COLS - 2));
+    PrintBlank();
+    PrintLine("WANDER IF YOU LIKE, OR TYPE QUIT.");
+  }
+}
+
+// { turn N, NORTH, GO N or GO NORTH into the letter N, and so on }
+function ParseDirection(cmd) {
+  var d;
+  d = cmd;
+  if (d.substring(0, 3) === "GO ") {
+    d = d.substring(3);
+  }
+  if (d === "N" || d === "NORTH") {
+    return "N";
+  } else if (d === "S" || d === "SOUTH") {
+    return "S";
+  } else if (d === "E" || d === "EAST") {
+    return "E";
+  } else if (d === "W" || d === "WEST") {
+    return "W";
+  } else {
+    return "";
+  }
+}
+
+// { try to walk in a direction }
+function MoveTo(dir) {
+  var dest;
+  if (dir === "N") {
+    dest = GO_NORTH[Room];
+  } else if (dir === "S") {
+    dest = GO_SOUTH[Room];
+  } else if (dir === "E") {
+    dest = GO_EAST[Room];
+  } else {
+    dest = GO_WEST[Room];
+  }
+
+  if (Room === NEAR_END && dir === "N" && !Paid) {
+    TrollBlocks();
+  } else if (dest === NO_EXIT) {
+    PrintLine("YOU CANNOT GO THAT WAY.");
+  } else {
+    Room = dest;
+    ShowRoom();
+  }
+}
+
+function ShowHelp() {
+  PrintBlank();
+  BoxTop();
+  BoxCenter("HELP");
+  BoxRule();
+  BoxText("LOOK  (OR L)          LOOK AROUND YOU");
+  BoxText("GO NORTH  (OR N)      WALK NORTH.  ALSO SOUTH, EAST AND WEST");
+  BoxText("HELP                  SHOW THIS SCREEN");
+  BoxText("QUIT                  END THE PROGRAM");
+  BoxRule();
+  BoxText("PRESS ANY KEY WHILE TEXT IS PRINTING TO HURRY THE MACHINE ALONG.");
+  BoxBottom();
+}
+
+function DoQuit() {
+  Mode = "DOS";
+  PrintBlank();
+  PrintLine("YOU TURN AWAY FROM THE RIVER. BEHIND YOU THE LEDGER STAYS OPEN.");
+  PrintBlank();
+  PrintLine("PROGRAM TERMINATED. NORMAL EXIT.");
+  PrintBlank();
+  PromptText = "C:\\>";
+}
+
+// { the main command interpreter }
+function DoCommand(line) {
+  var cmd;
+  var dir;
+  cmd = Normalize(line);
+  dir = ParseDirection(cmd);
+
+  if (cmd === "") {
+    // nothing typed: just give a new prompt
+  } else if (dir !== "") {
+    MoveTo(dir);
+  } else if (cmd === "LOOK" || cmd === "L") {
+    ShowRoom();
+  } else if (cmd === "GO") {
+    PrintLine("GO WHERE? NORTH, SOUTH, EAST OR WEST.");
+  } else if (cmd === "HELP" || cmd === "H") {
+    ShowHelp();
+  } else if (cmd === "QUIT" || cmd === "Q") {
+    DoQuit();
+  } else if (cmd === "LEDGER") {
+    ShowLedger();       // the secret command
+  } else {
+    PrintLine("SYNTAX ERROR. TYPE HELP FOR A LIST OF COMMANDS.");
+  }
+}
+
+// { after QUIT we are back at the DOS prompt }
+function DoDosInput(line) {
+  var cmd;
+  cmd = Normalize(line);
+  if (cmd === "") {
+    // DOS just shows another prompt
+  } else if (cmd === "TROLLGATE" || cmd === "TROLLGATEEXE") {
+    StartProgram();
+  } else if (cmd === "CLS") {
+    QueueClear();
+  } else if (cmd === "DIR") {
+    PrintBlank();
+    PrintFast(" VOLUME IN DRIVE C HAS NO LABEL");
+    PrintFast(" DIRECTORY OF  C:\\");
+    PrintBlank();
+    PrintFast("TROLLGATE EXE    31744   3-14-87  11:02A");
+    PrintFast("LEDGER    DAT     " + PadRight(String(LedgerTotal() * 32), 6) + "  3-14-87  11:02A");
+    PrintFast("        2 FILE(S)    297984 BYTES FREE");
+    PrintBlank();
+  } else {
+    PrintLine("BAD COMMAND OR FILE NAME");
+    PrintBlank();
+  }
+}
+
+
+{ /* ---------------- KEYBOARD ---------------- */ }
+
+// { the player pressed ENTER }
+function SubmitInput() {
+  var line;
+  line = InputText;
+  Rows[CurRow] = Rows[CurRow] + line;
+  InputText = "";
+  Waiting = false;
+  NewLine();
+  DrawScreen();
+
+  if (Mode === "TITLE") {
+    Mode = "PLAY";
+    QueueClear();
+    PrintLine("YOU HAVE WALKED SINCE MORNING. YOUR POCKETS ARE EMPTY, BUT YOU ARE " +
+              "CARRYING MORE THAN YOU THINK.");
+    ShowRoom();
+  } else if (Mode === "PLAY") {
+    DoCommand(line);
+  } else if (Mode === "TOLL") {
+    DoTollInput(line);
+  } else if (Mode === "DOS") {
+    DoDosInput(line);
+  }
+
+  // if nothing was printed, put the prompt straight back
+  if (!QueueBusy) {
+    BeginWaiting();
+    DrawScreen();
+  }
+}
+
+function HandleKey(e) {
+  var key;
+  key = e.key;
+
+  // leave Ctrl and Cmd shortcuts (copy, reload...) alone
+  if (e.ctrlKey || e.metaKey || e.altKey) {
+    return;
+  }
+
+  // still printing? any key makes the machine hurry up
+  if (QueueBusy) {
+    SkipTyping = true;
+    if (key === " " || key === "Backspace" || key === "Enter") {
+      e.preventDefault();
+    }
+    return;
+  }
+
+  if (!Waiting) {
+    return;
+  }
+
+  if (key === "Enter") {
+    e.preventDefault();
+    SubmitInput();
+  } else if (key === "Backspace") {
+    e.preventDefault();
+    if (InputText.length > 0) {
+      InputText = InputText.substring(0, InputText.length - 1);
+      DrawScreen();
+    }
+  } else if (key.length === 1) {
+    e.preventDefault();
+    // stop before the line runs off the edge of the screen
+    if (Mode !== "TITLE" && InputText.length < SCREEN_COLS - PromptText.length - 1) {
+      InputText = InputText + key.toUpperCase();
+      DrawScreen();
+    }
+  }
+}
+
+
+{ /* ---------------- MAIN PROGRAM ---------------- */ }
+
+// { the fake boot, then the title screen }
+function StartProgram() {
+  var art;
+  var i;
+
+  Mode = "TITLE";
+  Room = ROAD;
+  Paid = false;
+  TollStep = 0;
+  TrollMet = false;
+  FarBankSeen = false;
+  PromptText = "> ";
+
+  QueueClear();
+  PrintFast("C:\\>TROLLGATE");
+  QueuePause(500);
+  PrintLine("TROLLGATE.EXE VERSION 1.0 (C) 1987");
+  PrintLine("640K BASE MEMORY OK");
+  if (StorageOK) {
+    PrintLine("READING LEDGER.DAT ... " + LedgerTotal() + " TRUTHS ON FILE");
+  } else {
+    PrintLine("LEDGER.DAT NOT FOUND - DISK NOT READY - USING RAM");
+  }
+  PrintLine("LOADING..........");
+  QueuePause(700);
+
+  // the title screen
+  QueueClear();
+  PrintBlank();
+  BoxTop();
+  BoxCenter("");
+  art = BigText("TROLLGATE");
+  for (i = 0; i < art.length; i++) {
+    BoxCenter(art[i]);
+  }
+  BoxCenter("");
+  BoxCenter("A TROLL.  A BRIDGE.  A TOLL PAID IN TRUTHS.");
+  BoxCenter("");
+  BoxRule();
+  BoxCenter("VERSION 1.0   (C) 1987 A. STUDENT   ALL RIGHTS RESERVED");
+  BoxBottom();
+  PrintBlank();
+  PrintBlank();
+  PrintLine(Center("PRESS ENTER TO BEGIN", SCREEN_COLS - 2));
+}
+
+// { BEGIN ... END. }
+function Main() {
+  ScreenEl = document.getElementById("screen");
+  ClearRows();
+  DrawScreen();
+  LoadLedger();
+  document.addEventListener("keydown", HandleKey);
+  StartProgram();
+}
+
+Main();
+</script>
+</body>
+</html>
